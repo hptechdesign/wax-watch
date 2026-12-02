@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.12)
 
 # Change your executable name to something creative!
-set(NAME pico-ble-temp) # <-- Name your project/executable here!
+set(NAME wax-watch)
 
+set(PICO_SDK_PATH C:/VSARM/pico-sdk)
+set(PIMORONI_PICO_PATH C:/VSARM/pimoroni-pico)
 include(pimoroni_pico_import.cmake)
 include(pico_sdk_import.cmake)
 
@@ -35,6 +37,7 @@ add_subdirectory(modules/pico-onewire)
 
 # Pull in pico libraries that we need
 target_link_libraries(${NAME}   pico_stdlib
+                                hardware_flash
                                 hardware_spi
                                 hardware_pwm
                                 hardware_dma

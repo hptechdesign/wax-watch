@@ -2,6 +2,8 @@
 #include <math.h>
 #include <vector>
 #include <cstdlib>
+#include <cstddef>
+#include <cmath>
 #include "pico/stdlib.h"
 #include "libraries/pico_display_2/pico_display_2.hpp"
 #include "drivers/st7789/st7789.hpp"
@@ -19,13 +21,38 @@
 #include "font14_outline_data.hpp"
 
 #include "hardware/flash.h"
+#include "hardware/sync.h"
+#include "crc.h"
 
 using namespace pimoroni;
 
 #define rowHeight 20
 #define valOffset 250
-#define FLASH_SYS_DATA_START 0x100000
-#define FLASH_SETPOINT_LOC 0x0
+
+// ---------------------------------------------------------------------------
+// Settings storage
+// The settings live in the LAST 4 KB sector of the flash chip, well away from
+// the program (which starts at offset 0). Flash rules: erase whole 4 KB
+// sectors, program whole 256-byte pages, with interrupts off while doing it.
+// ---------------------------------------------------------------------------
+#define SETTINGS_FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE)
+#define SETTINGS_MAGIC 0x57415857u // "WAXW"
+#define SETTINGS_VERSION 1
+#define SETPOINT_MIN 0.0f
+#define SETPOINT_MAX 100.0f
+#define SETPOINT_DEFAULT 50.0f
+#define SAVE_DELAY_MS 3000      // save once the buttons have been left alone this long
+#define WATCHDOG_TIMEOUT_MS 3000 // restart if the main loop freezes for this long
+
+typedef struct
+{
+  uint32_t magic;    // SETTINGS_MAGIC: tells real settings from blank/old flash
+  uint16_t version;  // SETTINGS_VERSION: lets later versions add fields safely
+  uint16_t reserved; // keep alignment
+  float setpoint;    // pour setpoint, degrees C
+  float spare[4];    // room for future settings (e.g. a second setpoint)
+  uint16_t crc;      // CRC-16 over everything above
+} settings_t;
 
 ST7789 st7789(320, 240, ROTATE_0, false, get_spi_pins(BG_SPI_FRONT));
 PicoGraphics_PenRGB332 graphics(st7789.width, st7789.height, nullptr);
@@ -59,67 +86,91 @@ typedef struct
   int blue;
 } RGB_t;
 
-void flash_range_read(uint32_t flash_offset, void *dest, size_t size)
+static_assert(sizeof(settings_t) <= FLASH_PAGE_SIZE, "settings must fit in one flash page");
+
+static float clamp_setpoint(float sp)
 {
-  // Ensure the destination pointer is valid
-  if (dest == NULL)
-  {
-    // Handle error: Invalid destination pointer
-    return;
-  }
-
-  // Calculate the actual flash address
-  uint32_t flash_address = FLASH_SYS_DATA_START + flash_offset;
-
-  // Perform memory copy from flash to destination
-  for (size_t i = 0; i < size; ++i)
-  {
-    ((uint8_t *)dest)[i] = ((uint8_t *)flash_address)[i];
-  }
+  if (sp < SETPOINT_MIN)
+    return SETPOINT_MIN;
+  if (sp > SETPOINT_MAX)
+    return SETPOINT_MAX;
+  return sp;
 }
 
+static uint16_t settings_crc(const settings_t *s)
+{
+  return crcSlow(reinterpret_cast<const unsigned char *>(s), offsetof(settings_t, crc));
+}
+
+// Read the setpoint saved in flash. Falls back to the default if the sector is
+// blank, was written by older firmware, or fails its check.
 float load_setpoint()
 {
-  uint32_t setpoint_data;
-  flash_range_read(FLASH_SETPOINT_LOC, &setpoint_data, sizeof(setpoint_data));
+  // Flash is memory-mapped at XIP_BASE, so it can be read directly
+  const settings_t *saved = reinterpret_cast<const settings_t *>(XIP_BASE + SETTINGS_FLASH_OFFSET);
 
-  // Extract the float value from the loaded data
-  float loaded_setpoint = *((float *)&setpoint_data);
-
-  // Range check - ensure the loaded setpoint is within the range 0 to 100
-  if (loaded_setpoint < 0.0 || loaded_setpoint > 100.0)
+  if (saved->magic != SETTINGS_MAGIC || saved->version != SETTINGS_VERSION ||
+      saved->crc != settings_crc(saved) || std::isnan(saved->setpoint))
   {
-    // Set a default value of 50 if the loaded setpoint is out of range
-    loaded_setpoint = 50.0;
+    printf("\nNo valid saved settings, using default %.1f C", SETPOINT_DEFAULT);
+    return SETPOINT_DEFAULT;
   }
 
-  return loaded_setpoint;
+  printf("\nLoaded setpoint %.1f C", saved->setpoint);
+  return clamp_setpoint(saved->setpoint);
 }
 
+// Write the setpoint to flash. Only called after the buttons have been left
+// alone for a while, and only if the value changed, to spare the flash.
 void save_setpoint(float setpoint)
 {
-  // Range check - ensure the setpoint is within the range 0 to 100
-  if (setpoint < 0.0 || setpoint > 100.0)
-  {
-    // Set a default value of 50 if the setpoint is out of range
-    setpoint = 50.0;
-  }
+  // Build a whole page: blank (0xFF) apart from the settings
+  static uint8_t page[FLASH_PAGE_SIZE];
+  memset(page, 0xFF, sizeof(page));
 
-  uint32_t setpoint_data = *((uint32_t *)&setpoint);
-  flash_range_erase(FLASH_SETPOINT_LOC, sizeof(setpoint_data));
-  flash_range_program(FLASH_SETPOINT_LOC, reinterpret_cast<const uint8_t *>(&setpoint_data), sizeof(setpoint_data));
+  settings_t s;
+  memset(&s, 0, sizeof(s));
+  s.magic = SETTINGS_MAGIC;
+  s.version = SETTINGS_VERSION;
+  s.setpoint = clamp_setpoint(setpoint);
+  s.crc = settings_crc(&s);
+  memcpy(page, &s, sizeof(s));
+
+  // The program runs from flash, so nothing else may touch it meanwhile
+  uint32_t ints = save_and_disable_interrupts();
+  flash_range_erase(SETTINGS_FLASH_OFFSET, FLASH_SECTOR_SIZE);
+  flash_range_program(SETTINGS_FLASH_OFFSET, page, FLASH_PAGE_SIZE);
+  restore_interrupts(ints);
+
+  printf("\nSaved setpoint %.1f C", s.setpoint);
+}
+
+// Change the setpoint from a button press, keeping it in range. The save
+// itself happens later (see SAVE_DELAY_MS in the main loop).
+static absolute_time_t last_change;
+static bool unsaved_change = false;
+
+static void change_setpoint(float delta)
+{
+  float updated = clamp_setpoint(setPoint + delta);
+  if (updated != setPoint)
+  {
+    setPoint = updated;
+    unsaved_change = true;
+    last_change = get_absolute_time();
+  }
 }
 
 static bool ready = true;
 
 int main()
 {
-  // Pet the watchdog by resetting it
-  // watchdog_update();
-  // Initialize the watchdog timer with a timeout of 2 seconds
-  // watchdog_enable(10.0, true);
-
   stdio_init_all();
+
+  if (watchdog_caused_reboot())
+  {
+    printf("\nRestarted by the watchdog (the program had frozen)");
+  }
   One_wire one_wire(2); // GP2
   one_wire.init();
   rom_address_t address{};
@@ -167,11 +218,27 @@ int main()
 
   // Load the setpoint from non-volatile memory
   setPoint = load_setpoint();
+  float savedSetPoint = setPoint;
+
+  // Start the watchdog: if the loop below stops feeding it for
+  // WATCHDOG_TIMEOUT_MS, the Pico restarts itself (pauses while debugging)
+  watchdog_enable(WATCHDOG_TIMEOUT_MS, true);
 
   while (true)
   {
-    // Pet the watchdog by resetting it
-    // watchdog_update();
+    // Feed the watchdog: the loop is still running
+    watchdog_update();
+
+    // Save the setpoint once the buttons have been left alone for a while
+    if (unsaved_change && absolute_time_diff_us(last_change, get_absolute_time()) > SAVE_DELAY_MS * 1000)
+    {
+      unsaved_change = false;
+      if (setPoint != savedSetPoint)
+      {
+        save_setpoint(setPoint);
+        savedSetPoint = setPoint;
+      }
+    }
 
     // Get the current temperature
     one_wire.single_device_read_rom(address);
@@ -220,12 +287,7 @@ int main()
     if (button_a.raw() && !button_a_pressed)
     {
       button_a_pressed = true;
-      if (setPoint >= 5.0)
-      {
-        setPoint -= 5.0;
-        // Save the updated setpoint to non-volatile memory
-        save_setpoint(setPoint);
-      }
+      change_setpoint(-5.0f);
     }
     else if (!button_a.raw())
     {
@@ -235,12 +297,7 @@ int main()
     if (button_b.raw() && !button_b_pressed)
     {
       button_b_pressed = true;
-      if (setPoint >= 1.0)
-      {
-        setPoint -= 1.0;
-        // Save the updated setpoint to non-volatile memory
-        save_setpoint(setPoint);
-      }
+      change_setpoint(-1.0f);
     }
     else if (!button_b.raw())
     {
@@ -250,12 +307,7 @@ int main()
     if (button_x.raw() && !button_x_pressed)
     {
       button_x_pressed = true;
-      if (setPoint <= 100.0)
-      {
-        setPoint += 5.0;
-        // Save the updated setpoint to non-volatile memory
-        save_setpoint(setPoint);
-      }
+      change_setpoint(+5.0f);
     }
     else if (!button_x.raw())
     {
@@ -265,12 +317,7 @@ int main()
     if (button_y.raw() && !button_y_pressed)
     {
       button_y_pressed = true;
-      if (setPoint <= 100.0)
-      {
-        setPoint += 1.0;
-        // Save the updated setpoint to non-volatile memory
-        save_setpoint(setPoint);
-      }
+      change_setpoint(+1.0f);
     }
     else if (!button_y.raw())
     {
