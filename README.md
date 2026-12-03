@@ -1,83 +1,56 @@
-# Pico C++ Boilerplate Project <!-- omit in toc -->
+# Wax Watch (Wax Melt Monitor 2.0)
 
-This project is intended as a starting point for working with the Pico SDK and Pimoroni Libraries in C++.
+A wax thermometer for making candles by hand. It shows the wax temperature in large digits on a background that shifts smoothly from cool indigo to candle gold as the wax nears the pour temperature. When the wax reaches the pour temperature, the screen and the LED flash (and a buzzer beeps, if one is fitted).
 
-- [Before you start](#before-you-start)
-- [Preparing your build environment](#preparing-your-build-environment)
-- [Grab the Pimoroni libraries](#grab-the-pimoroni-libraries)
-- [Clone this boilerplate](#clone-this-boilerplate)
-- [Prepare Visual Studio Code](#prepare-visual-studio-code)
-- [Prepare your project](#prepare-your-project)
-- [Pick your LICENSE](#pick-your-license)
+**Hardware:** Raspberry Pi Pico (W) · Pimoroni Pico Display 2.0 (320×240 screen, 4 buttons, RGB LED) · DS18B20 temperature probe on GP2 · 3D-printed case.
 
-## Before you start
+## Using it
 
-It's easier if you make a `pico` directory or similar in which you keep the SDK, Pimoroni Libraries and your projects alongside each other. This makes it easier to include libraries.
+| Button | Main screen |
+|---|---|
+| **A** (top left) | Start / stop the manual timer |
+| **B** (bottom left) | Hold 1 s: reset the manual timer |
+| **X** (top right) | Hold 1 s: reset the "at temperature" timer |
+| **Y** (bottom right) | Silence the alarm |
 
-## Preparing your build environment
+- **Pour temperature** is 62 °C by default. To change it, hold **X + Y** together for 3 s. Then A is +1, B is −1, X saves and Y cancels. If no button is pressed for 10 s, it saves and leaves. The setting survives unplugging.
+- **"At temperature"** means within ±1 °C of the pour temperature. The alarm goes off once each time the wax arrives there, from above or below. It stops when silenced, or after a minute, and re-arms once the wax is 3 °C away again.
+- **The "At 62°+" timer** counts the time the wax has been at or above the pour temperature. It pauses below it and resumes above it.
+- **The status line** shows "Warming" or "Cooling", with an estimate of the minutes left based on the current rate.
+- **Watchdog:** if the program ever freezes for 3 s, the Pico restarts itself.
 
-Install build requirements:
+## Code layout (`src/`)
 
-```bash
-sudo apt update
-sudo apt install cmake gcc-arm-none-eabi build-essential
-```
+| File | What it does |
+|---|---|
+| `main.cpp` | Hardware set-up and the main loop: reads the sensor and buttons, then hands everything to the app |
+| `app.cpp` | The device's behaviour: screens (start-up, main, setpoint), timers, alarm, status text |
+| `ui.cpp`, `splash.cpp`, `draw.hpp` | Drawing: the main and setpoint screens, the candle start-up animation, and helpers |
+| `palette.cpp` | The colour scale and smooth colour fading |
+| `alarm.cpp`, `stopwatch.hpp`, `buttons.cpp` | "At temperature" logic, the timers, and button gestures (tap, hold, repeat, X+Y combo) |
+| `temperature.cpp` | Non-blocking DS18B20 reads, coping with an unplugged probe |
+| `settings.cpp` | Settings in the last 4 KB of flash, with a magic number, version and CRC |
+| `buzzer.cpp` | PWM piezo driver; it does nothing while `BUZZER_PIN` is −1 |
+| `config.hpp` | Every pin, temperature and timing value in one place |
 
-And the Pico SDK:
+The app, screens, colours, alarm and buttons don't touch the hardware, so they also compile on a PC.
 
-```
-git clone https://github.com/raspberrypi/pico-sdk
-cd pico-sdk
+**Adding a buzzer:** wire a piezo between GP22 (pin 29) and GND (pin 28), set `BUZZER_PIN = 22` in `config.hpp`, and rebuild.
+
+**Later, hotplate control:** a PID controller driving a relay would sit in `app.cpp`, alongside the alarm, using the same temperature and setpoint. GP26 is noted in `config.hpp` for the relay.
+
+## Building
+
+Needs the Pico SDK (developed with 1.5.1), [pimoroni-pico](https://github.com/pimoroni/pimoroni-pico), the Arm GNU toolchain, CMake and Ninja. The SDK paths default to `C:/VSARM/...`; override them with `-DPICO_SDK_PATH=` and `-DPIMORONI_PICO_PATH=` or environment variables.
+
+```sh
 git submodule update --init
-export PICO_SDK_PATH=`pwd`
-cd ../
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
 ```
 
-The `PICO_SDK_PATH` set above will only last the duration of your session.
+**To install:** hold BOOTSEL while plugging the Pico in, or open its USB serial port at 1200 baud. Then copy `build/wax-watch.uf2` to the `RPI-RP2` drive.
 
-You should should ensure your `PICO_SDK_PATH` environment variable is set by `~/.profile`:
+## PC preview
 
-```
-export PICO_SDK_PATH="/path/to/pico-sdk"
-```
-
-## Grab the Pimoroni libraries
-
-```
-git clone https://github.com/pimoroni/pimoroni-pico
-```
-
-## Clone this boilerplate
-
-```
-git clone https://github.com/pimoroni/pico-boilerplate
-cd pico-boilerplate
-```
-
-If you have not or don't want to set `PICO_SDK_PATH` you can edit `.vscode/settings.json` to pass the path directly to CMake.
-
-## Prepare Visual Studio Code
-
-Open VS Code and hit `Ctrl+Shift+P`.
-
-Type `Install` and select `Extensions: Install Extensions`.
-
-Make sure you install:
-
-1. C/C++
-2. CMake
-3. CMake Tools
-4. Cortex-Debug (optional: for debugging via a Picoprobe or Pi GPIO)
-5. Markdown All in One (recommended: for preparing your own README.md)
-
-## Prepare your project
-
-Edit `CMakeLists.txt` and follow the instructions, you should make sure you:
-
-1. edit your project name
-2. include the libraries you need
-2. link the libraries to your project
-
-## Pick your LICENSE
-
-We've included a copy of BSD 3-Clause License to match that used in Raspberry Pi's Pico SDK and Pico Examples. You should review this and check it's appropriate for your project before publishing your code.
+`tools/preview/build.sh [output folder]` compiles the app and screens with a PC compiler (e.g. MSYS2 mingw64 g++) and writes PNG screenshots of simulated scenarios: start-up, warming, alarm, cooling, no probe and setpoint mode. Use it to check UI changes before installing.
