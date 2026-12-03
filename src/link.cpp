@@ -158,10 +158,28 @@ namespace
   }
 }
 
+// Print Wi-Fi status changes over USB, for diagnosing a failed join
+static void log_status(int st)
+{
+  static int last = 1000;
+  if (st == last)
+    return;
+  last = st;
+  const char *why = st == CYW43_LINK_UP      ? "connected"
+                    : st == CYW43_LINK_JOIN    ? "joined, waiting for an IP address"
+                    : st == CYW43_LINK_NOIP    ? "joined, no IP address yet"
+                    : st == CYW43_LINK_DOWN    ? "not connected"
+                    : st == CYW43_LINK_FAIL    ? "join failed"
+                    : st == CYW43_LINK_NONET   ? "network not found (name, or 5 GHz only?)"
+                    : st == CYW43_LINK_BADAUTH ? "wrong password, or WPA3-only"
+                                               : "unknown";
+  printf("\nWi-Fi: %s (%d)", why, st);
+}
+
 void ha::begin()
 {
   set_up = secrets::WIFI_SSID[0] && secrets::HA_HOST[0] && secrets::HA_WEBHOOK_ID[0];
-  if (cyw43_arch_init() != 0)
+  if (cyw43_arch_init_with_country(CYW43_COUNTRY_UK) != 0)
   {
     printf("\nNo Wi-Fi chip");
     return;
@@ -188,6 +206,7 @@ void ha::poll(uint32_t now_ms)
   if (!wifi_up())
   {
     int st = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+    log_status(st);
     bool failed = st < 0 || st == CYW43_LINK_DOWN;
     if (!joining || (failed && now_ms - join_started >= cfg::WIFI_RETRY_MS) ||
         now_ms - join_started >= 2 * cfg::WIFI_RETRY_MS)
@@ -197,6 +216,8 @@ void ha::poll(uint32_t now_ms)
       join_started = now_ms;
     }
   }
+  else
+    log_status(CYW43_LINK_UP);
 
   // Give up on a request that's taking too long
   if (req.busy && now_ms - req.started >= cfg::HTTP_TIMEOUT_MS)

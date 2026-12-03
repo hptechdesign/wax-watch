@@ -47,7 +47,7 @@ int main()
   stdio_init_all();
   if (watchdog_caused_reboot())
     printf("\nRestarted by the watchdog (the program had frozen)");
-  printf("\nWax Watch (Wax Melt Monitor 2.0) starting");
+  printf("\nWax Watch (Wax Melt Monitor 3.0) starting");
 
   st7789.set_backlight(255);
   led.set_brightness(128);
