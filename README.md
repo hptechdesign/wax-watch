@@ -2,6 +2,8 @@
 
 A wax thermometer for making candles by hand. It shows the wax temperature in large digits on a background that shifts smoothly from cool indigo to candle gold as the wax nears the pour temperature. When the wax reaches the pour temperature, the screen and the LED flash (and a buzzer beeps, if one is fitted).
 
+Made for Holme Valley Hygge candles. At start-up it shows the Holme Valley Hygge badge, then an amber jar candle lighting on a table in a snowy night. Press any button to skip.
+
 **Hardware:** Raspberry Pi Pico (W) · Pimoroni Pico Display 2.0 (320×240 screen, 4 buttons, RGB LED) · DS18B20 temperature probe on GP2 · 3D-printed case.
 
 ## Using it
@@ -15,7 +17,7 @@ A wax thermometer for making candles by hand. It shows the wax temperature in la
 
 - **Pour temperature** is 62 °C by default. To change it, hold **X + Y** together for 3 s. Then A is +1, B is −1, X saves and Y cancels. If no button is pressed for 10 s, it saves and leaves. The setting survives unplugging.
 - **"At temperature"** means within ±1 °C of the pour temperature. The alarm goes off once each time the wax arrives there, from above or below. It stops when silenced, or after a minute, and re-arms once the wax is 3 °C away again.
-- **The "At 62°+" timer** counts the time the wax has been at or above the pour temperature. It pauses below it and resumes above it.
+- **The "Time at 62°" timer** counts the time the wax has been at or above the pour temperature. It pauses below it and resumes above it.
 - **The status line** shows "Warming" or "Cooling", with an estimate of the minutes left based on the current rate.
 - **Watchdog:** if the program ever freezes for 3 s, the Pico restarts itself.
 
@@ -25,7 +27,8 @@ A wax thermometer for making candles by hand. It shows the wax temperature in la
 |---|---|
 | `main.cpp` | Hardware set-up and the main loop: reads the sensor and buttons, then hands everything to the app |
 | `app.cpp` | The device's behaviour: screens (start-up, main, setpoint), timers, alarm, status text |
-| `ui.cpp`, `splash.cpp`, `draw.hpp` | Drawing: the main and setpoint screens, the candle start-up animation, and helpers |
+| `ui.cpp`, `splash.cpp`, `draw.hpp` | Drawing: the main and setpoint screens, the start-up animation (badge, then candle scene), and helpers |
+| `logo.cpp` | The Holme Valley Hygge badge and mark (hills and pines), used at start-up and on the jar label |
 | `palette.cpp` | The colour scale and smooth colour fading |
 | `alarm.cpp`, `stopwatch.hpp`, `buttons.cpp` | "At temperature" logic, the timers, and button gestures (tap, hold, repeat, X+Y combo) |
 | `temperature.cpp` | Non-blocking DS18B20 reads, coping with an unplugged probe |

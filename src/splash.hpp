@@ -1,4 +1,5 @@
-// Start-up animation: a candle lights, the flame flickers, the title fades in,
+// Start-up animation: the Holme Valley Hygge badge, then a jar candle lights
+// in a snowy night scene, the title fades in,
 // then everything fades to the first main-screen colour.
 #pragma once
 

@@ -9,7 +9,7 @@ OUT=${1:-$ROOT/preview-out}
 mkdir -p "$OUT"
 g++ -std=gnu++17 -D_USE_MATH_DEFINES -O1 -w -I"$HERE/stub" -I"$PIM" -I"$ROOT/src" \
   "$HERE/preview.cpp" "$ROOT"/src/app.cpp "$ROOT"/src/alarm.cpp "$ROOT"/src/buttons.cpp \
-  "$ROOT"/src/palette.cpp "$ROOT"/src/splash.cpp "$ROOT"/src/ui.cpp \
+  "$ROOT"/src/palette.cpp "$ROOT"/src/splash.cpp "$ROOT"/src/logo.cpp "$ROOT"/src/ui.cpp \
   "$PIM"/libraries/pico_graphics/pico_graphics.cpp "$PIM"/libraries/pico_graphics/pico_graphics_pen_rgb565.cpp \
   "$PIM"/libraries/pico_graphics/types.cpp "$PIM"/libraries/bitmap_fonts/bitmap_fonts.cpp \
   "$PIM"/libraries/hershey_fonts/hershey_fonts.cpp "$PIM"/libraries/hershey_fonts/hershey_fonts_data.cpp \

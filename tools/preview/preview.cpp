@@ -59,7 +59,7 @@ struct Sim {
 int main(int argc, char **argv) {
   crc_init(); outdir = argc > 1 ? argv[1] : ".";
   { Sim s; s.temp = 24; s.rate_per_s = 0.05f;
-    s.run(250); shot("01-splash-0.25s"); s.run(750); shot("02-splash-1.0s"); s.run(1000); shot("03-splash-2.0s"); s.run(900); shot("04-splash-2.9s");
+    s.run(300); shot("01-splash-logo-in"); s.run(900); shot("02-splash-logo"); s.run(1100); shot("03-splash-candle-lighting"); s.run(900); shot("04-splash-candle"); s.run(1100); shot("04b-splash-title"); s.run(800); shot("04c-splash-fade");
     s.run(3000); shot("05-main-cold-warming");
     s.run(100, 1 << BTN_A); s.run(100); s.run(40000); shot("06-main-timer-running"); }
   for (float t : {35.0f, 45.0f, 52.0f, 57.0f, 60.0f}) { Sim s; s.temp = t; s.rate_per_s = 0.03f; s.run(9000); char n[40]; snprintf(n, 40, "07-main-%02.0fC-warming", t); shot(n); }

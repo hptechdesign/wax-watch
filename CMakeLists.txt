@@ -30,6 +30,7 @@ add_executable(${NAME}
     src/palette.cpp
     src/settings.cpp
     src/splash.cpp
+  src/logo.cpp
     src/temperature.cpp
     src/ui.cpp
     src/crc.cpp

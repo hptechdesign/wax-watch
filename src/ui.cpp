@@ -126,8 +126,8 @@ void ui::draw_main(PicoGraphics &g, const MainView &v)
 
   // Timers: manual on the left (A/B), time at temperature on the right (X)
   text_centre(g, "Timer", TIMER_CAPTION_Y, 2, muted, shadow, W / 4, 1);
-  snprintf(buf, sizeof(buf), "At %.0f", v.setpoint);
-  text_centre_deg(g, buf, "+", TIMER_CAPTION_Y, 3 * W / 4, muted, shadow, v.bg);
+  snprintf(buf, sizeof(buf), "Time at %.0f", v.setpoint);
+  text_centre_deg(g, buf, "", TIMER_CAPTION_Y, 3 * W / 4, muted, shadow, v.bg);
 
   g.set_font(&font14_outline);
   format_time(buf, sizeof(buf), v.timer_ms);
