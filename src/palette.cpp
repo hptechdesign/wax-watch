@@ -31,7 +31,7 @@ namespace
       {1.00f, {246, 186, 84}},  // candle gold
   };
 
-  // Above the setpoint: 0 = setpoint, 1 = setpoint + cfg::HOT_SPAN
+  // Above the setpoint: 0 = setpoint, 1 = setpoint + hot_span (the melt temperature)
   const Stop ABOVE[] = {
       {0.00f, {246, 186, 84}}, // candle gold
       {0.30f, {232, 112, 82}}, // coral
@@ -74,7 +74,7 @@ Colour palette::lerp(const Colour &a, const Colour &b, float t)
   return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
 }
 
-Colour palette::for_temperature(float celsius, float setpoint)
+Colour palette::for_temperature(float celsius, float setpoint, float hot_span)
 {
   if (celsius <= setpoint)
   {
@@ -82,7 +82,7 @@ Colour palette::for_temperature(float celsius, float setpoint)
     float t = span > 1.0f ? (celsius - cfg::COLD_TEMP) / span : 1.0f;
     return sample(BELOW, t);
   }
-  return sample(ABOVE, (celsius - setpoint) / cfg::HOT_SPAN);
+  return sample(ABOVE, (celsius - setpoint) / (hot_span > 1.0f ? hot_span : 1.0f));
 }
 
 Colour palette::text_on(const Colour &bg)

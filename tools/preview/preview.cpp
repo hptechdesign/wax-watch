@@ -8,6 +8,8 @@
 #include "libraries/pico_graphics/pico_graphics.hpp"
 #include "app.hpp"
 #include "config.hpp"
+#include "settings.hpp"
+#include "linkstate.hpp"
 
 using namespace pimoroni;
 
@@ -41,32 +43,55 @@ static void shot(const char *name) {
 }
 
 struct Sim {
-  App app{Settings{62.0f}, 0};
+  App app;
   ButtonGestures gestures;
   uint32_t now = 0, next_reading = 800;
   float temp = 20; float rate_per_s = 0; bool probe = true;
+  LinkState link = LinkState::OK;
+  explicit Sim(Settings st = Settings::defaults()) : app(st, 0) {}
   void run(uint32_t ms, uint8_t buttons = 0) {
     for (uint32_t t = 0; t < ms; t += cfg::FRAME_MS) {
       now += cfg::FRAME_MS; temp += rate_per_s * cfg::FRAME_MS / 1000.0f;
       bool nr = false; if (probe && now >= next_reading) { nr = true; next_reading = now + 800; }
       ButtonEvents ev = gestures.update(buttons, now);
-      app.update(now, ev, probe, temp, nr);
+      app.update(now, ev, probe, temp, nr, link);
+      char msg[400]; while (app.take_message(msg, sizeof msg)) { if (strstr(msg, "\"event\"") && !strstr(msg, "\"event\":\"none\"")) printf("  HA <- %s\n", msg); }
     }
     app.draw(g);
   }
+  void tap(int b) { run(100, 1 << b); run(100); }
+  void hold(int b) { run(1200, 1 << b); run(100); }
+  void skip_splash() { tap(BTN_A); run(500); }
 };
 
 int main(int argc, char **argv) {
   crc_init(); outdir = argc > 1 ? argv[1] : ".";
   { Sim s; s.temp = 24; s.rate_per_s = 0.05f;
     s.run(300); shot("01-splash-logo-in"); s.run(900); shot("02-splash-logo"); s.run(1100); shot("03-splash-candle-lighting"); s.run(900); shot("04-splash-candle"); s.run(1100); shot("04b-splash-title"); s.run(800); shot("04c-splash-fade");
-    s.run(3000); shot("05-main-cold-warming");
-    s.run(100, 1 << BTN_A); s.run(100); s.run(40000); shot("06-main-timer-running"); }
-  for (float t : {35.0f, 45.0f, 52.0f, 57.0f, 60.0f}) { Sim s; s.temp = t; s.rate_per_s = 0.03f; s.run(9000); char n[40]; snprintf(n, 40, "07-main-%02.0fC-warming", t); shot(n); }
-  { Sim s; s.temp = 61.3f; s.rate_per_s = 0.01f; s.run(4000); s.run(200); shot("08-alarm-flash-a"); s.run(400); shot("09-alarm-flash-b");
-    s.run(100, 1 << BTN_Y); s.run(100); s.rate_per_s = 0; s.run(4000); shot("10-at-temp-silenced"); }
-  for (float t : {66.0f, 72.0f, 80.0f}) { Sim s; s.temp = t; s.rate_per_s = -0.04f; s.run(9000); char n[40]; snprintf(n, 40, "11-main-%02.0fC-cooling", t); shot(n); }
-  { Sim s; s.probe = false; s.run(6000); shot("12-no-probe"); }
-  { Sim s; s.temp = 40; s.run(4000); s.run(3200, (1 << BTN_X) | (1 << BTN_Y)); s.run(100); s.run(100, 1 << BTN_B); s.run(100); s.run(100, 1 << BTN_B); s.run(100); shot("13-setpoint-mode"); }
+    s.run(3000); shot("05-heating-cold");
+    s.tap(BTN_B); s.run(40000); shot("06-heating-timer"); }
+  // A whole batch, no hob control
+  { Sim s; s.temp = 70; s.rate_per_s = 0.06f; s.skip_splash(); s.run(20000); shot("07-heating-70");
+    while (s.temp < 84.2f) s.run(1000); s.run(600); shot("08-melted-alert");
+    s.tap(BTN_Y); s.run(500); shot("09-add-fragrance");
+    s.rate_per_s = 0; s.tap(BTN_A); s.run(30000); shot("10-stirring");
+    s.rate_per_s = -0.02f; s.run(95000); shot("11-stir-done-alert");
+    s.tap(BTN_Y); s.run(60000); shot("12-cooling");
+    while (s.temp > 65.5f) s.run(1000); s.run(1000); shot("13-get-ready");
+    while (s.temp > 63.0f) s.run(500); s.run(1500); shot("14-pour-now-alert");
+    s.tap(BTN_Y); s.run(20000); shot("15-pour");
+    while (s.temp > 58.5f) s.run(1000); s.run(2000); s.tap(BTN_Y); shot("16-too-cool"); }
+  // Hob control on: heating with the hob, and holding the pour temperature
+  { Settings st = Settings::defaults(); st.hob_mode = HobMode::HeatHold;
+    Sim s(st); s.temp = 30; s.rate_per_s = 0.05f; s.skip_splash(); s.run(5000); shot("17-hob-press-heat-on");
+    s.tap(BTN_A); s.run(5000); shot("18-hob-heating");
+    s.run(600000); shot("18b-hob-holding-melt"); }
+  { Sim s; s.probe = false; s.skip_splash(); s.run(3000); shot("19-no-probe"); }
+  // Menu
+  { Sim s; s.temp = 40; s.skip_splash(); s.run(2000); s.tap(BTN_Y); s.run(300); shot("20-menu");
+    s.tap(BTN_X); s.tap(BTN_A); s.tap(BTN_A); shot("21-menu-edit-melt");
+    s.tap(BTN_Y); for (int i = 0; i < 5; ++i) s.tap(BTN_B); shot("22-menu-hob");
+    s.tap(BTN_X); s.tap(BTN_A); shot("23-menu-hob-edit");
+    s.tap(BTN_Y); s.tap(BTN_B); s.tap(BTN_B); s.link = LinkState::NotSetUp; s.run(300); shot("24-menu-wifi"); }
   return 0;
 }

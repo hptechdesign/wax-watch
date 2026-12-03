@@ -9,6 +9,7 @@ endif()
 if(NOT DEFINED PIMORONI_PICO_PATH AND NOT DEFINED ENV{PIMORONI_PICO_PATH})
     set(PIMORONI_PICO_PATH C:/VSARM/pimoroni-pico)
 endif()
+set(PICO_BOARD pico_w)
 include(pimoroni_pico_import.cmake)
 include(pico_sdk_import.cmake)
 
@@ -24,13 +25,16 @@ pico_sdk_init()
 add_executable(${NAME}
     src/main.cpp
     src/app.cpp
-    src/alarm.cpp
+    src/batch.cpp
     src/buttons.cpp
-    src/buzzer.cpp
+    src/heater.cpp
+    src/link.cpp
+    src/logo.cpp
+    src/menu.cpp
     src/palette.cpp
     src/settings.cpp
+    src/settings_values.cpp
     src/splash.cpp
-  src/logo.cpp
     src/temperature.cpp
     src/ui.cpp
     src/crc.cpp
@@ -63,7 +67,8 @@ target_link_libraries(${NAME}   pico_stdlib
                                 st7789
                                 pico_graphics
                                 pico_one_wire
-                                pico_stdlib)
+                                pico_cyw43_arch_lwip_poll)
+target_compile_definitions(${NAME} PRIVATE CYW43_HOST_NAME=\"WaxWatch\")
 
 # Set up files for the release packages
 install(FILES

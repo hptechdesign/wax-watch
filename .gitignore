@@ -1,3 +1,4 @@
 build/*
 .cache/*
 preview-out/
+src/secrets.hpp

@@ -17,8 +17,9 @@ namespace palette
 {
   Colour lerp(const Colour &a, const Colour &b, float t);
 
-  // Background colour for a temperature, relative to the setpoint.
-  Colour for_temperature(float celsius, float setpoint);
+  // Background colour for a temperature, relative to the setpoint (the pour
+  // temperature). The "hot" colours reach their deepest at setpoint + hot_span.
+  Colour for_temperature(float celsius, float setpoint, float hot_span);
 
   // Readable text colour on top of a background.
   Colour text_on(const Colour &bg);

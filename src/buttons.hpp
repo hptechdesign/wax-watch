@@ -1,5 +1,4 @@
-// Turns raw button states into gestures: tap, hold, press + auto-repeat, and
-// the hidden X+Y "change setpoint" combo. No hardware here: main.cpp reads
+// Turns raw button states into gestures: tap, hold, and press + auto-repeat. No hardware here: main.cpp reads
 // the pins and passes them in, so this can also run in the PC preview.
 #pragma once
 
@@ -19,7 +18,6 @@ struct ButtonEvents
   uint8_t tap = 0;    // bit per button: released quickly, on its own
   uint8_t hold = 0;   // held for cfg::HOLD_MS on its own (fires once)
   uint8_t press = 0;  // went down, or auto-repeat while held (for +/-)
-  bool combo_xy = false; // X and Y held together for cfg::SETPOINT_COMBO_MS
   bool any = false;      // anything went down this frame
 
   bool tapped(Button b) const { return tap & (1u << b); }
@@ -42,5 +40,4 @@ private:
     uint32_t next_repeat_ms = 0;
   };
   State s_[BTN_COUNT];
-  bool combo_fired_ = false;
 };

@@ -392,7 +392,7 @@ namespace
     if (version > 0)
     {
       g.set_font(&font8);
-      text_centre(g, "2.0", 56, 3.0f, f(palette::lerp(SKY, palette::GOLD, version)), f(SKY), W / 2, 0);
+      text_centre(g, cfg::VERSION, 56, 3.0f, f(palette::lerp(SKY, palette::GOLD, version)), f(SKY), W / 2, 0);
     }
   }
 }

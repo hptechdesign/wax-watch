@@ -3,15 +3,11 @@
 //
 // Flash rules on the RP2040: erase whole 4 KB sectors, program whole 256-byte
 // pages, and nothing may run from flash meanwhile (interrupts off).
-//
-// The layout is the same as firmware version 1.x (commit 332b07f), so a
-// setpoint saved by that version is kept.
 
 #include "settings.hpp"
 #include "config.hpp"
 #include "crc.h"
 
-#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -24,63 +20,94 @@ namespace
 {
   constexpr uint32_t FLASH_OFFSET = PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE;
   constexpr uint32_t MAGIC = 0x57415857u; // "WAXW"
-  constexpr uint16_t VERSION = 1;
 
-  struct Stored
+  // Version 1 (firmware 1.x/2.x): the pour temperature only
+  struct StoredV1
   {
-    uint32_t magic;    // MAGIC: tells real settings from blank/old flash
-    uint16_t version;  // VERSION: lets later versions add fields safely
-    uint16_t reserved; // keep alignment
-    float setpoint;    // pour setpoint, degrees C
-    float spare[4];    // room for future settings
-    uint16_t crc;      // CRC-16 over everything above
+    uint32_t magic;
+    uint16_t version; // 1
+    uint16_t reserved;
+    float setpoint;
+    float spare[4];
+    uint16_t crc;
   };
-  static_assert(sizeof(Stored) <= FLASH_PAGE_SIZE, "settings must fit in one flash page");
 
-  uint16_t checksum(const Stored *s)
+  // Version 2 (firmware 3.x)
+  struct StoredV2
   {
-    return crcSlow(reinterpret_cast<const unsigned char *>(s), offsetof(Stored, crc));
-  }
+    uint32_t magic;
+    uint16_t version; // 2
+    uint16_t reserved;
+    float pour_temp; // same place as v1's setpoint
+    float melt_temp;
+    int8_t ready_offset;
+    int8_t stir_min;
+    uint8_t phone_alerts;
+    uint8_t hob_mode;
+    int16_t hold_max_min;
+    int16_t spare16;
+    float spare[4]; // room for future settings
+    uint16_t crc;
+  };
+  static_assert(sizeof(StoredV2) <= FLASH_PAGE_SIZE, "settings must fit in one flash page");
 
-  float clamp_setpoint(float sp)
+  template <typename T>
+  uint16_t checksum(const T *s)
   {
-    if (std::isnan(sp))
-      return cfg::SETPOINT_DEFAULT;
-    if (sp < cfg::SETPOINT_MIN)
-      return cfg::SETPOINT_MIN;
-    if (sp > cfg::SETPOINT_MAX)
-      return cfg::SETPOINT_MAX;
-    return sp;
+    return crcSlow(reinterpret_cast<const unsigned char *>(s), offsetof(T, crc));
   }
 }
 
 Settings settings::load()
 {
   // Flash is memory-mapped at XIP_BASE, so it can be read directly
-  const Stored *saved = reinterpret_cast<const Stored *>(XIP_BASE + FLASH_OFFSET);
+  const uint8_t *flash = reinterpret_cast<const uint8_t *>(XIP_BASE + FLASH_OFFSET);
+  const StoredV2 *v2 = reinterpret_cast<const StoredV2 *>(flash);
+  const StoredV1 *v1 = reinterpret_cast<const StoredV1 *>(flash);
+  Settings s = Settings::defaults();
 
-  if (saved->magic != MAGIC || saved->version != VERSION || saved->crc != checksum(saved))
+  if (v2->magic == MAGIC && v2->version == 2 && v2->crc == checksum(v2))
   {
-    printf("\nNo valid saved settings, using defaults");
-    return Settings{cfg::SETPOINT_DEFAULT};
+    s.pour_temp = v2->pour_temp;
+    s.melt_temp = v2->melt_temp;
+    s.ready_offset = v2->ready_offset;
+    s.stir_min = v2->stir_min;
+    s.phone_alerts = v2->phone_alerts != 0;
+    s.hob_mode = (HobMode)v2->hob_mode;
+    s.hold_max_min = v2->hold_max_min;
+    printf("\nLoaded settings");
   }
-
-  Settings s{clamp_setpoint(saved->setpoint)};
-  printf("\nLoaded setpoint %.1f C", s.setpoint);
+  else if (v1->magic == MAGIC && v1->version == 1 && v1->crc == checksum(v1))
+  {
+    s.pour_temp = v1->setpoint; // keep the pour temperature from version 2.x
+    printf("\nLoaded pour temperature from older settings");
+  }
+  else
+    printf("\nNo valid saved settings, using defaults");
+  s.clamp();
   return s;
 }
 
-void settings::save(const Settings &s)
+void settings::save(const Settings &in)
 {
+  Settings s = in;
+  s.clamp();
+
   // Build a whole page: blank (0xFF) apart from the settings
   static uint8_t page[FLASH_PAGE_SIZE];
   memset(page, 0xFF, sizeof(page));
 
-  Stored st;
+  StoredV2 st;
   memset(&st, 0, sizeof(st));
   st.magic = MAGIC;
-  st.version = VERSION;
-  st.setpoint = clamp_setpoint(s.setpoint);
+  st.version = 2;
+  st.pour_temp = s.pour_temp;
+  st.melt_temp = s.melt_temp;
+  st.ready_offset = (int8_t)s.ready_offset;
+  st.stir_min = (int8_t)s.stir_min;
+  st.phone_alerts = s.phone_alerts ? 1 : 0;
+  st.hob_mode = (uint8_t)s.hob_mode;
+  st.hold_max_min = (int16_t)s.hold_max_min;
   st.crc = checksum(&st);
   memcpy(page, &st, sizeof(st));
 
@@ -90,5 +117,5 @@ void settings::save(const Settings &s)
   flash_range_program(FLASH_OFFSET, page, FLASH_PAGE_SIZE);
   restore_interrupts(ints);
 
-  printf("\nSaved setpoint %.1f C", st.setpoint);
+  printf("\nSaved settings");
 }

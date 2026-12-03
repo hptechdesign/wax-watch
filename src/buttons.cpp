@@ -52,21 +52,5 @@ ButtonEvents ButtonGestures::update(uint8_t down, uint32_t now_ms)
       s.used = true;
   }
 
-  // Hidden combo: X and Y held together
-  const State &x = s_[BTN_X], &y = s_[BTN_Y];
-  if (x.down && y.down)
-  {
-    uint32_t since = (x.since_ms > y.since_ms) ? x.since_ms : y.since_ms;
-    if (!combo_fired_ && now_ms - since >= cfg::SETPOINT_COMBO_MS)
-    {
-      ev.combo_xy = true;
-      combo_fired_ = true;
-    }
-  }
-  else
-  {
-    combo_fired_ = false;
-  }
-
   return ev;
 }

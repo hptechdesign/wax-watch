@@ -1,9 +1,10 @@
-// Wax Watch (Wax Melt Monitor 2.0)
-// A wax thermometer for handmade candles: Raspberry Pi Pico, Pimoroni Pico
-// Display 2.0 and a DS18B20 probe.
+// Wax Watch (Wax Melt Monitor 3.0)
+// A wax thermometer for handmade candles: Raspberry Pi Pico W, Pimoroni Pico
+// Display 2.0 and a DS18B20 probe, with alerts and hob control through
+// Home Assistant.
 //
 // This file only wires the hardware to the app. What it does lives in
-// app.cpp; the screens are in ui.cpp and splash.cpp.
+// app.cpp; the screens are in ui.cpp and splash.cpp; Wi-Fi in link.cpp.
 
 #include <cstdio>
 
@@ -18,8 +19,8 @@
 
 #include "app.hpp"
 #include "buttons.hpp"
-#include "buzzer.hpp"
 #include "config.hpp"
+#include "link.hpp"
 #include "settings.hpp"
 #include "temperature.hpp"
 
@@ -50,13 +51,17 @@ int main()
 
   st7789.set_backlight(255);
   led.set_brightness(128);
-  Buzzer buzzer(cfg::BUZZER_PIN);
   TemperatureSensor sensor(cfg::TEMP_SENSOR_PIN);
   ButtonGestures gestures;
 
   uint32_t now = now_ms();
   sensor.begin(now);
   App app(settings::load(), now);
+
+  // Show the first frame of the start-up while the Wi-Fi chip starts
+  app.draw(graphics);
+  st7789.update(&graphics);
+  ha::begin();
 
   // If the loop below stops for cfg::WATCHDOG_TIMEOUT_MS, the Pico restarts
   watchdog_enable(cfg::WATCHDOG_TIMEOUT_MS, true);
@@ -68,7 +73,16 @@ int main()
 
     bool new_reading = sensor.poll(frame_start);
     ButtonEvents ev = gestures.update(read_buttons(), frame_start);
-    app.update(frame_start, ev, sensor.valid(), sensor.celsius(), new_reading);
+    ha::poll(frame_start);
+    app.update(frame_start, ev, sensor.valid(), sensor.celsius(), new_reading, ha::state(frame_start));
+
+    // Messages for Home Assistant: one at a time; thrown away if Wi-Fi isn't set up
+    static char msg[400];
+    if (ha::disabled())
+      while (app.take_message(msg, sizeof(msg)))
+        ;
+    else if (ha::ready() && app.take_message(msg, sizeof(msg)))
+      ha::post(msg, frame_start);
 
     Settings to_save;
     if (app.take_settings_to_save(to_save))
@@ -79,7 +93,6 @@ int main()
 
     Colour c = app.led();
     led.set_rgb(c.r8(), c.g8(), c.b8());
-    buzzer.set(app.buzzer());
 
     uint32_t spent = now_ms() - frame_start;
     if (spent < cfg::FRAME_MS)
