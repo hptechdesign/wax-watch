@@ -37,7 +37,7 @@ namespace cfg
   // ---- Timing --------------------------------------------------------------
   constexpr uint32_t FRAME_MS = 33;             // ~30 frames per second
   constexpr uint32_t WATCHDOG_TIMEOUT_MS = 3000; // restart if frozen this long
-  constexpr uint32_t SPLASH_MS = 5400;           // start-up animation length (logo, then candle)
+  constexpr uint32_t SPLASH_MS = 7400;           // start-up animation length (logo, then candle)
   constexpr uint32_t SENSOR_CONVERSION_MS = 800; // DS18B20 12-bit takes 750 ms
   constexpr uint32_t SENSOR_RETRY_MS = 2000;     // look for a missing probe this often
   constexpr uint32_t ALARM_MAX_MS = 60000;       // stop flashing after a minute anyway
